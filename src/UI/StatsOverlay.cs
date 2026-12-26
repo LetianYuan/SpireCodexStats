@@ -7,7 +7,7 @@ namespace SpireCodexStats.UI;
 internal sealed class StatsOverlayHandle
 {
     public required Panel Panel { get; init; }
-    public required HBoxContainer Row { get; init; }
+    public required VBoxContainer Column { get; init; }
     public required Label ScoreValue { get; init; }
     public required Label WinRateValue { get; init; }
     public required Label PickRateValue { get; init; }
@@ -17,8 +17,13 @@ internal sealed class StatsOverlayHandle
 internal static class StatsOverlay
 {
     public const string NodeName = "SpireCodexStatsOverlay";
-    public const float PanelHeight = 48f;
-    public const float PanelGap = 5f;
+    public const float PanelWidth = 80f;
+    public const float PanelGap = 6f;
+    public const float RowHeight = 40f;
+    public const float RowCount = 4f;
+    private const float PaddingX = 4f;
+    private const float PaddingY = 4f;
+    public const float PanelHeight = RowHeight * RowCount + PaddingY * 2f;
 
     private static readonly Color ValueColor = new(1f, 0.92f, 0.72f, 1f);
     private static readonly Color WinRateColor = new(0.58f, 0.92f, 0.58f, 1f);
@@ -35,30 +40,30 @@ internal static class StatsOverlay
             Name = NodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ZIndex = 80,
-            Size = new Vector2(300f, PanelHeight)
+            Size = new Vector2(PanelWidth, PanelHeight)
         };
         panel.AddThemeStyleboxOverride("panel", CreatePanelStyle());
 
-        var row = new HBoxContainer
+        var column = new VBoxContainer
         {
-            Name = "StatsRow",
+            Name = "StatsColumn",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            Alignment = BoxContainer.AlignmentMode.Center,
-            Size = new Vector2(290f, PanelHeight - 8f)
+            Position = new Vector2(PaddingX, PaddingY),
+            Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f)
         };
-        row.AddThemeConstantOverride("separation", 0);
-        panel.AddChild(row);
+        column.AddThemeConstantOverride("separation", 0);
+        panel.AddChild(column);
 
-        Label score = AddCell(row, "评分", ValueColor);
-        Label winRate = AddCell(row, "胜率", WinRateColor);
-        Label pickRate = AddCell(row, "选取率", PickRateColor);
-        Label elo = AddCell(row, "ELO", EloColor);
+        Label score = AddCell(column, "评分", ValueColor);
+        Label winRate = AddCell(column, "胜率", WinRateColor);
+        Label pickRate = AddCell(column, "选取率", PickRateColor);
+        Label elo = AddCell(column, "ELO", EloColor);
 
         card.AddChild(panel);
         return new StatsOverlayHandle
         {
             Panel = panel,
-            Row = row,
+            Column = column,
             ScoreValue = score,
             WinRateValue = winRate,
             PickRateValue = pickRate,
@@ -75,22 +80,21 @@ internal static class StatsOverlay
         handle.Panel.Visible = true;
     }
 
-    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition, Vector2 frameSize)
+    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition)
     {
-        float width = frameSize.X > 1f ? frameSize.X : 300f;
-        float height = frameSize.Y > 1f ? frameSize.Y : 422f;
-        handle.Panel.Position = new Vector2(framePosition.X, framePosition.Y + height + PanelGap);
-        handle.Panel.Size = new Vector2(width, PanelHeight);
-        handle.Row.Position = new Vector2(5f, 4f);
-        handle.Row.Size = new Vector2(width - 10f, PanelHeight - 8f);
+        handle.Panel.Position = new Vector2(framePosition.X - PanelWidth - PanelGap, framePosition.Y);
+        handle.Panel.Size = new Vector2(PanelWidth, PanelHeight);
+        handle.Column.Position = new Vector2(PaddingX, PaddingY);
+        handle.Column.Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f);
     }
 
-    private static Label AddCell(HBoxContainer row, string header, Color valueColor)
+    private static Label AddCell(VBoxContainer column, string header, Color valueColor)
     {
         var cell = new VBoxContainer
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             Alignment = BoxContainer.AlignmentMode.Center
         };
         cell.AddThemeConstantOverride("separation", -2);
@@ -117,7 +121,7 @@ internal static class StatsOverlay
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill
         };
-        valueLabel.AddThemeFontSizeOverride("font_size", 16);
+        valueLabel.AddThemeFontSizeOverride("font_size", 15);
         valueLabel.AddThemeColorOverride("font_color", MissingColor);
         valueLabel.AddThemeColorOverride("font_outline_color", OutlineColor);
         valueLabel.AddThemeConstantOverride("outline_size", 3);
@@ -128,7 +132,7 @@ internal static class StatsOverlay
 
         cell.AddChild(headerLabel);
         cell.AddChild(valueLabel);
-        row.AddChild(cell);
+        column.AddChild(cell);
         return valueLabel;
     }
 

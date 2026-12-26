@@ -142,8 +142,8 @@ internal static class CardUiPatch
             return;
         }
 
-        (Vector2 framePosition, Vector2 frameSize) = GetCardRect(card);
-        StatsOverlay.SetGeometry(handle, framePosition, frameSize);
+        (Vector2 framePosition, _) = GetCardRect(card);
+        StatsOverlay.SetGeometry(handle, framePosition);
 
         int playerCount = GameInfo.GetPlayerCount();
         bool upgraded = model.IsUpgraded;
