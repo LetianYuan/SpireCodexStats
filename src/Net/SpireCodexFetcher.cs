@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text.Json;
 using SpireCodexStats.Data;
 
 namespace SpireCodexStats.Net;
@@ -9,6 +8,7 @@ namespace SpireCodexStats.Net;
 public static class SpireCodexFetcher
 {
     public const string BaseUrl = "https://spire-codex.com";
+    public const string AllVersionsTag = "all";
 
     private sealed record PlayerBracket(int Players, string Key);
 
@@ -24,7 +24,6 @@ public static class SpireCodexFetcher
         string gameVersion,
         Func<bool> shouldAbort,
         Action<string> logInfo,
-        Action<string> logWarn,
         CancellationToken cancellationToken = default)
     {
         string normalizedGameVersion = NormalizeVersion(gameVersion);
@@ -41,44 +40,18 @@ public static class SpireCodexFetcher
         http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-CN,zh;q=0.9");
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
 
-        string? latestSiteVersion = await GetLatestSiteVersionAsync(http, logWarn, cancellationToken).ConfigureAwait(false);
-        string primaryVersion = latestSiteVersion ?? normalizedGameVersion;
-        logInfo($"站点最新统计版本：{primaryVersion}；当前游戏版本：{normalizedGameVersion}");
+        logInfo($"统计范围：A10 / 标准模式 / 所有版本；当前游戏版本：{normalizedGameVersion}");
 
-        StatsCache cache;
-        try
-        {
-            cache = await FetchForSiteVersionAsync(http, primaryVersion, normalizedGameVersion, shouldAbort, logInfo, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex) when (primaryVersion != normalizedGameVersion && !cancellationToken.IsCancellationRequested)
-        {
-            logWarn($"抓取站点最新版本 {primaryVersion} 失败，回退到当前游戏版本 {normalizedGameVersion}：{ex.Message}");
-            cache = await FetchForSiteVersionAsync(http, normalizedGameVersion, normalizedGameVersion, shouldAbort, logInfo, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        return cache;
-    }
-
-    private static async Task<StatsCache> FetchForSiteVersionAsync(
-        HttpClient http,
-        string siteVersion,
-        string gameVersion,
-        Func<bool> shouldAbort,
-        Action<string> logInfo,
-        CancellationToken cancellationToken)
-    {
         Task<PlayerDataset>[] tasks = PlayerBrackets
-            .Select(bracket => FetchDatasetAsync(http, siteVersion, bracket, shouldAbort, logInfo, cancellationToken))
+            .Select(bracket => FetchDatasetAsync(http, bracket, shouldAbort, logInfo, cancellationToken))
             .ToArray();
 
         PlayerDataset[] datasets = await Task.WhenAll(tasks).ConfigureAwait(false);
         var cache = new StatsCache
         {
             SchemaVersion = 1,
-            GameVersion = gameVersion,
-            SiteVersion = siteVersion,
+            GameVersion = normalizedGameVersion,
+            SiteVersion = AllVersionsTag,
             FetchedAtUtc = DateTimeOffset.UtcNow,
             DataThrough = datasets.Select(d => d.DataThrough).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) ?? "",
             Datasets = new Dictionary<string, PlayerDataset>(StringComparer.Ordinal)
@@ -95,13 +68,12 @@ public static class SpireCodexFetcher
 
     private static async Task<PlayerDataset> FetchDatasetAsync(
         HttpClient http,
-        string siteVersion,
         PlayerBracket bracket,
         Func<bool> shouldAbort,
         Action<string> logInfo,
         CancellationToken cancellationToken)
     {
-        string bracketValue = BuildBracket(bracket.Key, siteVersion);
+        string bracketValue = BuildBracket(bracket.Key);
         string url = BuildCardsUrl(bracketValue);
         Exception? lastError = null;
 
@@ -153,43 +125,9 @@ public static class SpireCodexFetcher
         throw new InvalidDataException($"抓取 {bracketValue} 失败：{lastError?.Message}", lastError);
     }
 
-    private static async Task<string?> GetLatestSiteVersionAsync(
-        HttpClient http,
-        Action<string> logWarn,
-        CancellationToken cancellationToken)
+    public static string BuildBracket(string playerKey)
     {
-        try
-        {
-            using HttpResponseMessage response = await http.GetAsync(BaseUrl + "/api/runs/versions", cancellationToken)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                logWarn($"读取站点版本列表失败：HTTP {(int)response.StatusCode}");
-                return null;
-            }
-
-            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            using JsonDocument doc = JsonDocument.Parse(json);
-            if (doc.RootElement.TryGetProperty("stat_versions", out JsonElement versions) &&
-                versions.ValueKind == JsonValueKind.Array &&
-                versions.GetArrayLength() > 0 &&
-                versions[0].ValueKind == JsonValueKind.String)
-            {
-                string? version = versions[0].GetString();
-                return string.IsNullOrWhiteSpace(version) ? null : NormalizeVersion(version);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logWarn($"读取站点版本列表失败：{ex.Message}");
-        }
-
-        return null;
-    }
-
-    public static string BuildBracket(string playerKey, string siteVersion)
-    {
-        return string.Create(CultureInfo.InvariantCulture, $"{playerKey}:a10:standard:{NormalizeVersion(siteVersion)}");
+        return $"{playerKey}:a10:standard";
     }
 
     public static string BuildCardsUrl(string bracket)

@@ -47,7 +47,7 @@ public static class StatsManager
         _cachePath = Path.Combine(Godot.OS.GetUserDataDir(), "SpireCodexStats", "cards-cache.json");
 
         StatsCache? diskCache = TryLoadFile(_cachePath, "本地缓存", logErrors: true);
-        bool diskCacheMatches = IsUsableForGameVersion(diskCache, _gameVersion);
+        bool diskCacheMatches = IsUsableCache(diskCache, _gameVersion);
 
         StatsCache? seed = null;
         bool seedUsed = false;
@@ -59,7 +59,7 @@ public static class StatsManager
         else
         {
             seed = TryLoadFile(_seedPath, "随 Mod 附带种子数据", logErrors: false);
-            if (IsUsableForGameVersion(seed, _gameVersion))
+            if (IsUsableCache(seed, _gameVersion))
             {
                 _cache = seed;
                 seedUsed = true;
@@ -80,7 +80,7 @@ public static class StatsManager
         }
         else if (seedUsed)
         {
-            source = diskCache == null ? "内置 seed.json（无可用缓存）" : "内置 seed.json（缓存版本不匹配）";
+            source = diskCache == null ? "内置 seed.json（无可用缓存）" : "内置 seed.json（缓存不可用）";
         }
         else
         {
@@ -89,26 +89,49 @@ public static class StatsManager
 
         MainFile.Logger.Info(
             $"[数据] 游戏版本 {_gameVersion}，加载来源：{source}" +
-            (_cache != null ? $"，站点版本 {_cache.SiteVersion}，抓取时间 {_cache.FetchedAtUtc:O}，{DescribeCache(_cache)}" : ""));
+            (_cache != null ? $"，版本范围 {DescribeVersionScope(_cache.SiteVersion)}，抓取时间 {_cache.FetchedAtUtc:O}，{DescribeCache(_cache)}" : ""));
 
         if (needsRefresh)
         {
-            string reason = !diskCacheMatches
-                ? (diskCache == null ? "首次运行/无缓存" : $"缓存游戏版本不匹配（缓存 {diskCache.GameVersion}，当前 {_gameVersion}）")
-                : $"缓存已超过 {CacheMaxAge.TotalHours:0} 小时";
+            string reason = diskCacheMatches
+                ? $"缓存已超过 {CacheMaxAge.TotalHours:0} 小时"
+                : DescribeUnusableCache(diskCache);
             MainFile.Logger.Info($"[数据] 启动时自动刷新：{reason}");
             StartRefreshInBackground();
         }
         else
         {
-            MainFile.Logger.Info("[数据] 缓存版本匹配且仍在有效期内，本次启动不访问网络。");
+            MainFile.Logger.Info("[数据] 缓存可用且仍在有效期内，本次启动不访问网络。");
         }
     }
 
-    private static bool IsUsableForGameVersion(StatsCache? cache, string gameVersion)
+    private static string DescribeUnusableCache(StatsCache? cache)
+    {
+        if (cache == null)
+        {
+            return "首次运行/无缓存";
+        }
+
+        if (!string.Equals(cache.SiteVersion, SpireCodexFetcher.AllVersionsTag, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"缓存不是所有版本数据（缓存版本范围 {cache.SiteVersion}）";
+        }
+
+        return $"缓存游戏版本不匹配（缓存 {cache.GameVersion}，当前 {_gameVersion}）";
+    }
+
+    private static string DescribeVersionScope(string siteVersion)
+    {
+        return string.Equals(siteVersion, SpireCodexFetcher.AllVersionsTag, StringComparison.OrdinalIgnoreCase)
+            ? "所有版本"
+            : siteVersion;
+    }
+
+    private static bool IsUsableCache(StatsCache? cache, string gameVersion)
     {
         return cache != null &&
                cache.SchemaVersion == 1 &&
+               string.Equals(cache.SiteVersion, SpireCodexFetcher.AllVersionsTag, StringComparison.OrdinalIgnoreCase) &&
                string.Equals(cache.GameVersion, gameVersion, StringComparison.OrdinalIgnoreCase) &&
                cache.HasCompleteDatasets();
     }
@@ -124,16 +147,15 @@ public static class StatsManager
         {
             try
             {
-                MainFile.Logger.Info("[数据] 开始并行抓取 Spire Codex（单人/2人/3人/4人，A10，标准，最新版本）…");
+                MainFile.Logger.Info("[数据] 开始并行抓取 Spire Codex（单人/2人/3人/4人，A10，标准，所有版本）…");
                 StatsCache fresh = await SpireCodexFetcher.FetchAsync(
                     _gameVersion,
                     GameInfo.IsRunInProgress,
-                    message => MainFile.Logger.Info("[抓取] " + message),
-                    message => MainFile.Logger.Warn("[抓取] " + message)).ConfigureAwait(false);
+                    message => MainFile.Logger.Info("[抓取] " + message)).ConfigureAwait(false);
 
                 WriteCacheAtomic(fresh);
                 _cache = fresh;
-                MainFile.Logger.Info($"[数据] 启动刷新完成：站点版本 {fresh.SiteVersion}，{DescribeCache(fresh)}");
+                MainFile.Logger.Info($"[数据] 启动刷新完成：版本范围 {DescribeVersionScope(fresh.SiteVersion)}，{DescribeCache(fresh)}");
                 DataChanged?.Invoke();
             }
             catch (OperationCanceledException ex)
