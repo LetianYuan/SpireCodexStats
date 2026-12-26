@@ -17,11 +17,11 @@ internal sealed class StatsOverlayHandle
 internal static class StatsOverlay
 {
     public const string NodeName = "SpireCodexStatsOverlay";
-    public const float PanelWidth = 80f;
+    public const float PanelWidth = 66f;
     public const float PanelGap = 6f;
     public const float RowHeight = 40f;
     public const float RowCount = 4f;
-    private const float PaddingX = 4f;
+    private const float PaddingX = 2f;
     private const float PaddingY = 4f;
     public const float PanelHeight = RowHeight * RowCount + PaddingY * 2f;
 
@@ -164,9 +164,9 @@ internal static class StatsOverlay
         handle.Panel.Visible = true;
     }
 
-    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition)
+    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition, Vector2 frameSize)
     {
-        handle.Panel.Position = new Vector2(framePosition.X - PanelWidth - PanelGap, framePosition.Y);
+        handle.Panel.Position = new Vector2(framePosition.X + frameSize.X + PanelGap, framePosition.Y);
         handle.Panel.Size = new Vector2(PanelWidth, PanelHeight);
         handle.Column.Position = new Vector2(PaddingX, PaddingY);
         handle.Column.Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f);

@@ -26,7 +26,7 @@ internal static class CardUiPatch
         TryPatchPostfix(harmony, "OnReturnedFromPool", nameof(PoolLifecyclePostfix), required: false);
         TryPatchPostfix(harmony, "OnFreedToPool", nameof(PoolLifecyclePostfix), required: false);
         TryPatchPostfix(harmony, "_EnterTree", nameof(EnterTreePostfix), required: false);
-        MainFile.Logger.Info("[界面] 已挂接 NCard.Reload 与对象池生命周期：卡牌奖励、升级/变换/附魔选牌与商店卡牌显示统计面板；战斗手牌、牌堆选牌与删牌界面保持隐藏。");
+        MainFile.Logger.Info("[界面] 已挂接 NCard.Reload 与对象池生命周期：卡牌奖励、升级/变换/附魔预览与商店卡牌显示统计面板；战斗手牌、牌库网格浏览与删牌界面保持隐藏。");
     }
 
     private static bool TryPatchPostfix(Harmony harmony, string methodName, string postfixName, bool required)
@@ -219,8 +219,8 @@ internal static class CardUiPatch
             return;
         }
 
-        (Vector2 framePosition, _) = GetCardRect(card);
-        StatsOverlay.SetGeometry(handle, framePosition);
+        (Vector2 framePosition, Vector2 frameSize) = GetCardRect(card);
+        StatsOverlay.SetGeometry(handle, framePosition, frameSize);
 
         int playerCount = GameInfo.GetPlayerCount();
         bool upgraded = model.IsUpgraded;
@@ -302,8 +302,18 @@ internal static class CardUiPatch
         "NFakeMerchantInventory"
     ];
 
+    // 这些界面用网格列出玩家牌库供浏览，只有点选后生成的预览牌（升级/变换/附魔前后）才值得显示面板。
+    private static readonly string[] DeckGridScreenTypeNames =
+    [
+        "NDeckUpgradeSelectScreen",
+        "NDeckTransformSelectScreen",
+        "NDeckEnchantSelectScreen"
+    ];
+
     private static bool IsInRewardOrShopContext(Node card)
     {
+        string? screenTypeName = null;
+        bool insideCardGrid = false;
         Node? current = card.GetParent();
         int depth = 0;
         while (current != null && depth < 24)
@@ -313,19 +323,30 @@ internal static class CardUiPatch
                 return false;
             }
 
-            if (TypeOrBaseTypeMatches(current.GetType(), StatScreenTypeNames))
+            if (current is NCardGrid)
             {
-                return true;
+                insideCardGrid = true;
             }
 
+            screenTypeName ??= MatchTypeName(current.GetType(), StatScreenTypeNames);
             current = current.GetParent();
             depth++;
         }
 
-        return false;
+        if (screenTypeName == null)
+        {
+            return false;
+        }
+
+        if (insideCardGrid && DeckGridScreenTypeNames.Contains(screenTypeName, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
     }
 
-    private static bool TypeOrBaseTypeMatches(Type? type, string[] names)
+    private static string? MatchTypeName(Type? type, string[] names)
     {
         for (Type? current = type; current != null; current = current.BaseType)
         {
@@ -334,11 +355,11 @@ internal static class CardUiPatch
             {
                 if (string.Equals(typeName, name, StringComparison.Ordinal))
                 {
-                    return true;
+                    return typeName;
                 }
             }
         }
 
-        return false;
+        return null;
     }
 }
