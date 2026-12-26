@@ -26,7 +26,7 @@ internal static class CardUiPatch
         TryPatchPostfix(harmony, "OnReturnedFromPool", nameof(PoolLifecyclePostfix), required: false);
         TryPatchPostfix(harmony, "OnFreedToPool", nameof(PoolLifecyclePostfix), required: false);
         TryPatchPostfix(harmony, "_EnterTree", nameof(EnterTreePostfix), required: false);
-        MainFile.Logger.Info("[界面] 已挂接 NCard.Reload 与对象池生命周期，奖励/事件选牌/商店卡牌将显示统计面板，战斗手牌保持隐藏。");
+        MainFile.Logger.Info("[界面] 已挂接 NCard.Reload 与对象池生命周期：卡牌奖励、升级/变换/附魔选牌与商店卡牌显示统计面板；战斗手牌、牌堆选牌与删牌界面保持隐藏。");
     }
 
     private static bool TryPatchPostfix(Harmony harmony, string methodName, string postfixName, bool required)
@@ -292,8 +292,11 @@ internal static class CardUiPatch
     private static readonly string[] StatScreenTypeNames =
     [
         "NCardRewardSelectionScreen",
-        "NCardGridSelectionScreen",
         "NChooseACardSelectionScreen",
+        "NSimpleCardSelectScreen",
+        "NDeckUpgradeSelectScreen",
+        "NDeckTransformSelectScreen",
+        "NDeckEnchantSelectScreen",
         "NMerchantCard",
         "NMerchantInventory",
         "NFakeMerchantInventory"
