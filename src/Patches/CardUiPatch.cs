@@ -3,6 +3,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using SpireCodexStats.Data;
 using SpireCodexStats.Game;
 using SpireCodexStats.UI;
@@ -17,21 +18,51 @@ internal static class CardUiPatch
 
     public static void TryPatch(Harmony harmony)
     {
-        var reload = AccessTools.Method(typeof(NCard), "Reload");
-        if (reload == null)
+        if (!TryPatchPostfix(harmony, "Reload", nameof(Postfix), required: true))
         {
-            MainFile.Logger.Error("[界面] 未找到 NCard.Reload，无法挂接卡牌统计面板。");
             return;
         }
 
+        TryPatchPostfix(harmony, "OnReturnedFromPool", nameof(PoolLifecyclePostfix), required: false);
+        TryPatchPostfix(harmony, "OnFreedToPool", nameof(PoolLifecyclePostfix), required: false);
+        TryPatchPostfix(harmony, "_EnterTree", nameof(EnterTreePostfix), required: false);
+        MainFile.Logger.Info("[界面] 已挂接 NCard.Reload 与对象池生命周期，奖励/事件选牌/商店卡牌将显示统计面板，战斗手牌保持隐藏。");
+    }
+
+    private static bool TryPatchPostfix(Harmony harmony, string methodName, string postfixName, bool required)
+    {
         try
         {
-            harmony.Patch(reload, postfix: new HarmonyMethod(AccessTools.Method(typeof(CardUiPatch), nameof(Postfix))));
-            MainFile.Logger.Info("[界面] 已挂接 NCard.Reload，奖励/事件选牌/商店卡牌将显示统计面板。");
+            var target = AccessTools.Method(typeof(NCard), methodName);
+            if (target == null)
+            {
+                string message = $"[界面] 未找到 NCard.{methodName}，无法挂接对应生命周期。";
+                if (required)
+                {
+                    MainFile.Logger.Error(message);
+                }
+                else
+                {
+                    MainFile.Logger.Warn(message);
+                }
+
+                return false;
+            }
+
+            var postfix = AccessTools.Method(typeof(CardUiPatch), postfixName);
+            if (postfix == null)
+            {
+                MainFile.Logger.Error($"[界面] 未找到后处理函数 CardUiPatch.{postfixName}。");
+                return false;
+            }
+
+            harmony.Patch(target, postfix: new HarmonyMethod(postfix));
+            return true;
         }
         catch (Exception ex)
         {
-            MainFile.Logger.Error($"[界面] 挂接 NCard.Reload 失败：{ex}");
+            MainFile.Logger.Error($"[界面] 挂接 NCard.{methodName} 失败：{ex}");
+            return false;
         }
     }
 
@@ -53,6 +84,37 @@ internal static class CardUiPatch
         }
     }
 
+    private static void PoolLifecyclePostfix(NCard __instance)
+    {
+        try
+        {
+            Hide(__instance);
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Error($"[界面] NCard 对象池生命周期后处理失败：{ex}");
+        }
+    }
+
+    private static void EnterTreePostfix(NCard __instance)
+    {
+        try
+        {
+            if (__instance != null && __instance.Model != null)
+            {
+                Callable.From(() => AttachOrUpdate(__instance)).CallDeferred();
+            }
+            else
+            {
+                Hide(__instance);
+            }
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Error($"[界面] NCard._EnterTree 后处理失败：{ex}");
+        }
+    }
+
     public static void RefreshAll()
     {
         try
@@ -62,11 +124,22 @@ internal static class CardUiPatch
             {
                 NCard card = pair.Key;
                 StatsOverlayHandle handle = pair.Value;
-                if (!GodotObject.IsInstanceValid(card) ||
-                    !card.IsInsideTree() ||
-                    !GodotObject.IsInstanceValid(handle.Panel))
+                if (!GodotObject.IsInstanceValid(card))
                 {
                     staleCards.Add(card);
+                    continue;
+                }
+
+                if (!GodotObject.IsInstanceValid(handle.Panel) || handle.Panel.GetParent() != card)
+                {
+                    Hide(card);
+                    staleCards.Add(card);
+                    continue;
+                }
+
+                if (!card.IsInsideTree())
+                {
+                    Hide(card);
                     continue;
                 }
 
@@ -88,12 +161,12 @@ internal static class CardUiPatch
     {
         try
         {
-            if (!GodotObject.IsInstanceValid(card) || !card.IsInsideTree())
+            if (!GodotObject.IsInstanceValid(card))
             {
                 return;
             }
 
-            if (card.Model == null)
+            if (card.Model == null || !card.IsInsideTree())
             {
                 Hide(card);
                 return;
@@ -107,18 +180,27 @@ internal static class CardUiPatch
                 handle = null;
             }
 
+            if (handle == null &&
+                StatsOverlay.TryAdopt(card, out StatsOverlayHandle? existing) &&
+                existing != null)
+            {
+                handle = existing;
+                Handles.AddOrUpdate(card, handle);
+            }
+
             if (!ShowEverywhereForDebug && !IsInRewardOrShopContext(card))
             {
-                if (handle != null)
-                {
-                    handle.Panel.Visible = false;
-                }
-
+                Hide(card);
                 return;
             }
 
-            handle ??= StatsOverlay.Create(card);
-            Handles.AddOrUpdate(card, handle);
+            if (handle == null)
+            {
+                StatsOverlay.DiscardExisting(card);
+                handle = StatsOverlay.Create(card);
+                Handles.AddOrUpdate(card, handle);
+            }
+
             UpdateCard(card, handle);
         }
         catch (Exception ex)
@@ -130,15 +212,10 @@ internal static class CardUiPatch
     private static void UpdateCard(NCard card, StatsOverlayHandle handle)
     {
         CardModel? model = card.Model;
-        if (model == null)
+        if (model == null ||
+            (!ShowEverywhereForDebug && !IsInRewardOrShopContext(card)))
         {
-            handle.Panel.Visible = false;
-            return;
-        }
-
-        if (!ShowEverywhereForDebug && !IsInRewardOrShopContext(card))
-        {
-            handle.Panel.Visible = false;
+            Hide(card);
             return;
         }
 
@@ -164,6 +241,8 @@ internal static class CardUiPatch
         {
             handle.Panel.Visible = false;
         }
+
+        StatsOverlay.HideExisting(card);
     }
 
     private static (Vector2 Position, Vector2 Size) GetCardRect(NCard card)
@@ -226,6 +305,11 @@ internal static class CardUiPatch
         int depth = 0;
         while (current != null && depth < 24)
         {
+            if (current is NPlayerHand)
+            {
+                return false;
+            }
+
             if (TypeOrBaseTypeMatches(current.GetType(), StatScreenTypeNames))
             {
                 return true;

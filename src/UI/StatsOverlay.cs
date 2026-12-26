@@ -25,6 +25,16 @@ internal static class StatsOverlay
     private const float PaddingY = 4f;
     public const float PanelHeight = RowHeight * RowCount + PaddingY * 2f;
 
+    private const string ColumnName = "StatsColumn";
+    private const string ScoreCellName = "ScoreCell";
+    private const string WinRateCellName = "WinRateCell";
+    private const string PickRateCellName = "PickRateCell";
+    private const string EloCellName = "EloCell";
+    private const string ScoreValueName = "ScoreValue";
+    private const string WinRateValueName = "WinRateValue";
+    private const string PickRateValueName = "PickRateValue";
+    private const string EloValueName = "EloValue";
+
     private static readonly Color ValueColor = new(1f, 0.92f, 0.72f, 1f);
     private static readonly Color WinRateColor = new(0.58f, 0.92f, 0.58f, 1f);
     private static readonly Color PickRateColor = new(0.58f, 0.82f, 1f, 1f);
@@ -46,7 +56,7 @@ internal static class StatsOverlay
 
         var column = new VBoxContainer
         {
-            Name = "StatsColumn",
+            Name = ColumnName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = new Vector2(PaddingX, PaddingY),
             Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f)
@@ -54,10 +64,10 @@ internal static class StatsOverlay
         column.AddThemeConstantOverride("separation", 0);
         panel.AddChild(column);
 
-        Label score = AddCell(column, "评分", ValueColor);
-        Label winRate = AddCell(column, "胜率", WinRateColor);
-        Label pickRate = AddCell(column, "选取率", PickRateColor);
-        Label elo = AddCell(column, "ELO", EloColor);
+        Label score = AddCell(column, ScoreCellName, ScoreValueName, "评分", ValueColor);
+        Label winRate = AddCell(column, WinRateCellName, WinRateValueName, "胜率", WinRateColor);
+        Label pickRate = AddCell(column, PickRateCellName, PickRateValueName, "选取率", PickRateColor);
+        Label elo = AddCell(column, EloCellName, EloValueName, "ELO", EloColor);
 
         card.AddChild(panel);
         return new StatsOverlayHandle
@@ -69,6 +79,80 @@ internal static class StatsOverlay
             PickRateValue = pickRate,
             EloValue = elo
         };
+    }
+
+    public static bool TryAdopt(Control card, out StatsOverlayHandle? handle)
+    {
+        handle = null;
+        Panel? panel = FindOverlay(card);
+        if (panel == null)
+        {
+            return false;
+        }
+
+        VBoxContainer? column = panel.GetNodeOrNull<VBoxContainer>(ColumnName);
+        Label? score = column?.GetNodeOrNull<Label>($"{ScoreCellName}/{ScoreValueName}");
+        Label? winRate = column?.GetNodeOrNull<Label>($"{WinRateCellName}/{WinRateValueName}");
+        Label? pickRate = column?.GetNodeOrNull<Label>($"{PickRateCellName}/{PickRateValueName}");
+        Label? elo = column?.GetNodeOrNull<Label>($"{EloCellName}/{EloValueName}");
+        if (column == null || score == null || winRate == null || pickRate == null || elo == null)
+        {
+            return false;
+        }
+
+        handle = new StatsOverlayHandle
+        {
+            Panel = panel,
+            Column = column,
+            ScoreValue = score,
+            WinRateValue = winRate,
+            PickRateValue = pickRate,
+            EloValue = elo
+        };
+        return true;
+    }
+
+    public static void HideExisting(Control card)
+    {
+        foreach (Node child in card.GetChildren())
+        {
+            if (IsOverlayNode(child) && child is Control control)
+            {
+                control.Visible = false;
+            }
+        }
+    }
+
+    public static void DiscardExisting(Control card)
+    {
+        foreach (Node child in card.GetChildren())
+        {
+            if (!IsOverlayNode(child))
+            {
+                continue;
+            }
+
+            card.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    private static Panel? FindOverlay(Control card)
+    {
+        foreach (Node child in card.GetChildren())
+        {
+            if (IsOverlayNode(child) && child is Panel panel)
+            {
+                return panel;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsOverlayNode(Node node)
+    {
+        return node.Name == NodeName;
     }
 
     public static void Update(StatsOverlayHandle handle, CardStatDisplay data)
@@ -88,10 +172,11 @@ internal static class StatsOverlay
         handle.Column.Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f);
     }
 
-    private static Label AddCell(VBoxContainer column, string header, Color valueColor)
+    private static Label AddCell(VBoxContainer column, string cellName, string valueName, string header, Color valueColor)
     {
         var cell = new VBoxContainer
         {
+            Name = cellName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
@@ -114,6 +199,7 @@ internal static class StatsOverlay
 
         var valueLabel = new Label
         {
+            Name = valueName,
             Text = "-",
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,

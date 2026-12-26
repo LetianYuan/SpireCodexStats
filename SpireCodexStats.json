@@ -3,7 +3,7 @@
   "name": "Spire Codex 卡牌统计",
   "author": "Codex",
   "description": "在卡牌奖励、问号事件选牌与商店购买卡牌时，于卡牌左侧竖排显示 Spire Codex 的评分、胜率、选取率与 ELO（A10 / 标准 / 按游玩人数切换 / 区分升级）。",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "min_game_version": "0.115.0",
   "has_pck": false,
   "has_dll": true,

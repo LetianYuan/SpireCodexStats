@@ -5,9 +5,10 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tmp/**</DefaultItemExcludes>
     <AssemblyName>SpireCodexStats</AssemblyName>
     <RootNamespace>SpireCodexStats</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Sts2Path Condition="'$(Sts2Path)' == ''">E:\SteamLibrary\steamapps\common\Slay the Spire 2</Sts2Path>
     <Sts2DataDir>$(Sts2Path)\data_sts2_windows_x86_64</Sts2DataDir>
     <NoWarn>$(NoWarn);MSB3270</NoWarn>
