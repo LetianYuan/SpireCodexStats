@@ -1,0 +1,60 @@
+# Spire Codex 卡牌统计（SpireCodexStats）
+
+《杀戮尖塔 2》Mod：在**卡牌奖励**（战斗后 / 问号事件）、**事件选牌 / 升级 / 变换 / 附魔选牌**以及**商店购买卡牌**时，在每张卡牌**下方**实时显示该卡牌的：
+
+| 评分 | 胜率 | 选取率 | ELO |
+| ---- | ---- | ------ | --- |
+
+数据全部来自 [Spire Codex](https://spire-codex.com/zhs/stats/cards)，仅使用 **进阶 10（A10）、标准模式、最新统计版本** 的数据；按当前游玩人数（单人 / 2 人 / 3 人 / 4 人）自动切换数据集；升级卡与未升级卡分别匹配各自的统计行。
+
+## 显示规则
+
+- 直接展示站点的 `score`（评分）、`winRate`（胜率）、`pickRate`（选取率）、`elo`（ELO）。
+- 评分、ELO 四舍五入为整数；胜率、选取率保留 1 位小数并加 `%`。
+- 站点数据为 `null`（网页上显示为 `-`）时同样显示 `-`；例如升级卡站点不提供选取率，因此显示 `-`。
+- 找不到对应卡牌或数据时，四项均显示 `-`。
+
+## 安装
+
+把 `SpireCodexStats` 文件夹（包含 `SpireCodexStats.dll`、`SpireCodexStats.json`、`seed.json`）放到：
+
+```
+<Slay the Spire 2 安装目录>\mods\SpireCodexStats\
+```
+
+重启游戏即可（无需额外依赖，不需要 BaseLib）。
+
+## 数据抓取与离线缓存
+
+- 抓取地址（4 个分档并行）：`https://spire-codex.com/zhs/stats/cards?bracket=<solo|2p|3p|4p>%3Aa10%3Astandard%3A<站点最新版本>`
+  - 站点最新版本取自 `https://spire-codex.com/api/runs/versions` 的 `stat_versions[0]`（当前为 `v0.115.0`）。
+- 本地缓存：`%APPDATA%\SlayTheSpire2\SpireCodexStats\cards-cache.json`
+- 仅启动阶段在后台抓取，**游戏过程中不进行任何网络访问**；若抓取期间检测到对局已开始，会自动取消抓取。
+- 每次启动时判断是否需要重新抓取：
+  - 缓存里的游戏版本与当前游戏版本不一致 → 自动重抓；
+  - 缓存的抓取时间距现在超过 24 小时 → 自动重抓；
+  - 否则直接使用本地缓存，本次启动不联网。
+- 随 Mod 附带 `seed.json`（2026-12-26 抓取的 v0.115.0 数据）。当没有缓存或缓存版本不匹配时，先用它显示，后台抓取完成后自动替换并刷新界面。
+- 站点版本与游戏版本不一致时（站点已有更新版本的统计），优先使用站点最新统计版本，仍缓存到 `cards-cache.json`。
+
+## 日志与排查
+
+日志位于 `%APPDATA%\SlayTheSpire2\logs\godot.log`，搜索 `[SpireCodexStats]` 可看到加载来源、是否触发刷新、抓取结果等。
+
+调试：设置环境变量 `SPIRE_CODEX_STATS_SHOW_ALL=1` 后启动游戏，可让所有界面上的卡牌（包括图鉴、牌组查看）都显示统计面板。
+
+## 从源码构建
+
+```
+dotnet build SpireCodexStats.csproj -c Release
+```
+
+- 目标框架 `net9.0`，引用游戏目录 `data_sts2_windows_x86_64` 下的 `sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`（`Private=false`，不随 Mod 分发）。
+- 如游戏不在默认路径，可传 `-p:Sts2Path="<游戏安装目录>"`。
+
+## 说明与限制
+
+- 面板文字固定为简体中文（UTF-8），不做多语言。
+- 不修改任何游戏数据或存档（`affects_gameplay: false`）。
+- 升级卡（名称以 `+` 结尾的统计行）与未升级卡分开取数。
+- 数据以 Spire Codex 站点为准，站点没有的数据不会杜撰。
