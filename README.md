@@ -7,6 +7,8 @@
 
 数据全部来自 [Spire Codex](https://spire-codex.com/zhs/stats/cards)，仅使用 **进阶 10（A10）、标准模式、所有版本** 的数据（不按游戏版本筛选，以保证样本量）；按当前游玩人数（单人 / 2 人 / 3 人 / 4 人）自动切换数据集；升级卡与未升级卡分别匹配各自的统计行。
 
+另外，本 Mod 会在每局结束（胜利 / 失败 / 放弃）后，把本地的对局数据实时上传到 Spire Codex，为社区统计出一份力；该上传始终开启、自动去重，详见「对局数据上传」。
+
 ## 显示场景
 
 - **显示**：卡牌奖励（战斗后 / 问号事件）、事件选牌、升级 / 变换 / 附魔选牌中被选中的牌及其升级 / 变换 / 附魔后的预览牌、商店购买卡牌。
@@ -26,6 +28,15 @@
 - 启动游戏进入主菜单时会弹出一次「鸣谢 · Spire Codex」，感谢 [Spire Codex](https://spire-codex.com/) 无偿整理并公开统计数据，并建议安装他们的 Mod「Spire Codex - Ultimate Companion & Stats Aggregator」为 Spire Codex 上传对局数据。
 - 勾选弹窗里的「以后不再显示」再点击「我知道了」，之后启动不再弹出。
 - 该选项保存在 `%APPDATA%\SlayTheSpire2\SpireCodexStats\settings.json`，删除该文件即可重新显示鸣谢。
+
+## 对局数据上传
+
+- 每局结束（胜利 / 失败 / 放弃）时，游戏会把对局写入 `%APPDATA%\SlayTheSpire2\steam\<SteamID64>\...\saves\history\<开始时间>.run`；本 Mod 监视该目录，**发现新对局后立即上传**到 Spire Codex（`POST https://spire-codex.com/api/runs`，请求体就是 `.run` 文件的原始 JSON，与官方 Mod 的提交方式一致）。
+- **始终开启**，不提供关闭开关。游戏启动时会顺带补齐尚未上传过的历史对局；上传失败（断网、限流、服务器错误）会退避重试，不会丢失。
+- **不会重复上传**：本地上传记录保存在 `%APPDATA%\SlayTheSpire2\SpireCodexStats\uploaded-runs.json`，以「开始时间:种子」作为对局主键，并记录文件内容 SHA-256 与服务器返回的 `run_hash`。已经在记录里的对局不会再提交；服务器判定为重复（`duplicate: true`）的对局也会记入记录，避免反复尝试。
+- 上传时附带 `sts2_version`（当前游戏版本）和 `steam_id`（从存档目录名取得，仅作提示）。本 Mod 不带登录令牌，对局按匿名收录；之后用 Spire Codex 官方 Mod / 网站登录同一账号即可认领这些对局。
+- 只上传对局结果数据（`.run` 文件），**不上传对局回放（replay）**：那是 `POST /api/runs/{run_hash}/replay` 接口，需要录制器生成的回放文件，本 Mod 不录制回放。
+- 没有楼层记录的对局（未真正开始就结束的）会被跳过，不上传。
 
 ## 安装
 

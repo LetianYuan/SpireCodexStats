@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Runs;
 using SpireCodexStats.Data;
 using SpireCodexStats.Patches;
 using SpireCodexStats.UI;
+using SpireCodexStats.Upload;
 using Logger = MegaCrit.Sts2.Core.Logging.Logger;
 
 namespace SpireCodexStats;
@@ -26,6 +27,7 @@ public partial class MainFile : Node
             StatsManager.DataChanged += OnDataChanged;
             TrySubscribeRunStarted();
             StartupAcknowledgement.Schedule();
+            RunUploadService.Start();
 
             Harmony harmony = new(ModId);
             CardUiPatch.TryPatch(harmony);
