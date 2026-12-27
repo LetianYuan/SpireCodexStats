@@ -220,7 +220,7 @@ internal static class CardUiPatch
         }
 
         (Vector2 framePosition, Vector2 frameSize) = GetCardRect(card);
-        StatsOverlay.SetGeometry(handle, framePosition, frameSize);
+        StatsOverlay.SetGeometry(handle, framePosition, frameSize, GetOverlayAvoidRect(card));
 
         int playerCount = GameInfo.GetPlayerCount();
         bool upgraded = model.IsUpgraded;
@@ -270,6 +270,61 @@ internal static class CardUiPatch
         return (new Vector2(-150f, -211f), new Vector2(300f, 422f));
     }
 
+    /// <summary>
+    /// 商店里正在打折的卡牌会在右上角挂一个打折标签（Sprite2D），把它的范围换算到卡牌本地坐标，
+    /// 供面板避让。其它场景返回空矩形（表示无需避让）。
+    /// </summary>
+    private static Rect2 GetOverlayAvoidRect(NCard card)
+    {
+        try
+        {
+            Control? merchantCard = null;
+            Node? current = card.GetParent();
+            int depth = 0;
+            while (current != null && depth < 8)
+            {
+                if (current is Control control && MatchTypeName(current.GetType(), MerchantCardTypeNames) != null)
+                {
+                    merchantCard = control;
+                    break;
+                }
+
+                current = current.GetParent();
+                depth++;
+            }
+
+            if (merchantCard == null)
+            {
+                return default;
+            }
+
+            Node? saleVisual = merchantCard.GetNodeOrNull("%SaleVisual") ?? merchantCard.FindChild("SaleVisual", recursive: true, owned: false);
+            if (saleVisual is not Sprite2D sprite || sprite.Texture == null || !sprite.IsVisibleInTree())
+            {
+                return default;
+            }
+
+            Rect2 local = sprite.GetRect();
+            Transform2D toCard = card.GetGlobalTransform().AffineInverse();
+            Transform2D spriteToGlobal = sprite.GetGlobalTransform();
+
+            Vector2 corner0 = toCard * (spriteToGlobal * local.Position);
+            Vector2 corner1 = toCard * (spriteToGlobal * new Vector2(local.End.X, local.Position.Y));
+            Vector2 corner2 = toCard * (spriteToGlobal * local.End);
+            Vector2 corner3 = toCard * (spriteToGlobal * new Vector2(local.Position.X, local.End.Y));
+
+            float minX = Math.Min(Math.Min(corner0.X, corner1.X), Math.Min(corner2.X, corner3.X));
+            float minY = Math.Min(Math.Min(corner0.Y, corner1.Y), Math.Min(corner2.Y, corner3.Y));
+            float maxX = Math.Max(Math.Max(corner0.X, corner1.X), Math.Max(corner2.X, corner3.X));
+            float maxY = Math.Max(Math.Max(corner0.Y, corner1.Y), Math.Max(corner2.Y, corner3.Y));
+            return new Rect2(minX, minY, maxX - minX, maxY - minY);
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
     private static Control? FindFrame(Node node)
     {
         foreach (Node child in node.GetChildren())
@@ -308,6 +363,11 @@ internal static class CardUiPatch
         "NDeckUpgradeSelectScreen",
         "NDeckTransformSelectScreen",
         "NDeckEnchantSelectScreen"
+    ];
+
+    private static readonly string[] MerchantCardTypeNames =
+    [
+        "NMerchantCard"
     ];
 
     private static bool IsInRewardOrShopContext(Node card)

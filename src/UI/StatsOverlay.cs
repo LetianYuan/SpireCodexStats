@@ -49,7 +49,6 @@ internal static class StatsOverlay
         {
             Name = NodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            ZIndex = 80,
             Size = new Vector2(PanelWidth, PanelHeight)
         };
         panel.AddThemeStyleboxOverride("panel", CreatePanelStyle());
@@ -164,10 +163,23 @@ internal static class StatsOverlay
         handle.Panel.Visible = true;
     }
 
-    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition, Vector2 frameSize)
+    public static void SetGeometry(StatsOverlayHandle handle, Vector2 framePosition, Vector2 frameSize, Rect2 avoidRect = default)
     {
-        handle.Panel.Position = new Vector2(framePosition.X + frameSize.X + PanelGap, framePosition.Y);
-        handle.Panel.Size = new Vector2(PanelWidth, PanelHeight);
+        var panelSize = new Vector2(PanelWidth, PanelHeight);
+        var panelPosition = new Vector2(framePosition.X + frameSize.X + PanelGap, framePosition.Y);
+
+        // 商店打折标签等装饰物与面板重叠时，先把面板挪到其下方，仍重叠则再挪到其右侧。
+        if (avoidRect.HasArea() && new Rect2(panelPosition, panelSize).Intersects(avoidRect))
+        {
+            panelPosition.Y = avoidRect.End.Y + PanelGap;
+            if (new Rect2(panelPosition, panelSize).Intersects(avoidRect))
+            {
+                panelPosition.X = avoidRect.End.X + PanelGap;
+            }
+        }
+
+        handle.Panel.Position = panelPosition;
+        handle.Panel.Size = panelSize;
         handle.Column.Position = new Vector2(PaddingX, PaddingY);
         handle.Column.Size = new Vector2(PanelWidth - PaddingX * 2f, PanelHeight - PaddingY * 2f);
     }
