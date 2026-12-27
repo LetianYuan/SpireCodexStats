@@ -18,7 +18,8 @@ public partial class AcknowledgementPopup : Control, IScreenContext
     private const string TitleText = "鸣谢 · Spire Codex";
     private const string BodyText =
         "本 Mod（Spire Codex 卡牌统计）的卡牌统计数据均来自 Spire Codex（spire-codex.com）。谨向 Spire Codex 团队致以诚挚的谢意。\n\n" +
-        "如果你也愿意支持他们，欢迎安装他们的 Mod「Spire Codex - Ultimate Companion & Stats Aggregator」：游玩时它会自动为 Spire Codex 上传对局数据，让统计结果更加完整、更准确。";
+        "他们在创意工坊也有 Mod「Spire Codex - Ultimate Companion & Stats Aggregator」。\n\n" +
+        "本 Mod 也会在每局结束后自动匿名上传你的对战数据到 spire-codex.com。";
 
     private static readonly Color TitleColor = new(0.96f, 0.84f, 0.52f, 1f);
     private static readonly Color BodyColor = new(0.92f, 0.91f, 0.87f, 1f);

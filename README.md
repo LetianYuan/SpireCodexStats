@@ -25,7 +25,7 @@
 
 ## 鸣谢弹窗
 
-- 启动游戏进入主菜单时会弹出一次「鸣谢 · Spire Codex」，感谢 [Spire Codex](https://spire-codex.com/) 无偿整理并公开统计数据，并建议安装他们的 Mod「Spire Codex - Ultimate Companion & Stats Aggregator」为 Spire Codex 上传对局数据。
+- 启动游戏进入主菜单时会弹出一次「鸣谢 · Spire Codex」，感谢 [Spire Codex](https://spire-codex.com/) 无偿整理并公开统计数据；提到他们在创意工坊也有 Mod「Spire Codex - Ultimate Companion & Stats Aggregator」，并说明本 Mod 也会在每局结束后自动匿名上传对战数据到 spire-codex.com。
 - 勾选弹窗里的「以后不再显示」再点击「我知道了」，之后启动不再弹出。
 - 该选项保存在 `%APPDATA%\SlayTheSpire2\SpireCodexStats\settings.json`，删除该文件即可重新显示鸣谢。
 
