@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using SpireCodexStats.Data;
@@ -9,8 +8,17 @@ public static class SpireCodexFetcher
 {
     public const string BaseUrl = "https://spire-codex.com";
     public const string AllVersionsTag = "all";
+    public const int MaxConcurrentRequests = 8;
+    private const int MaxAttempts = 3;
 
     private sealed record PlayerBracket(int Players, string Key);
+
+    private sealed record FetchJob(PlayerBracket Bracket, string Mode, string Character)
+    {
+        public bool IsAllCharacters => string.Equals(Character, StatsScopes.AllCharacters, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record FetchedDataset(FetchJob Job, PlayerDataset Dataset);
 
     private static readonly PlayerBracket[] PlayerBrackets =
     [
@@ -22,7 +30,6 @@ public static class SpireCodexFetcher
 
     public static async Task<StatsCache> FetchAsync(
         string gameVersion,
-        Func<bool> shouldAbort,
         Action<string> logInfo,
         CancellationToken cancellationToken = default)
     {
@@ -40,50 +47,85 @@ public static class SpireCodexFetcher
         http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-CN,zh;q=0.9");
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
 
-        logInfo($"统计范围：A10 / 标准模式 / 所有版本；当前游戏版本：{normalizedGameVersion}");
+        var jobs = new List<FetchJob>(StatsScopes.DatasetCount);
+        foreach (PlayerBracket bracket in PlayerBrackets)
+        {
+            foreach (string mode in StatsScopes.Modes)
+            {
+                foreach (string character in StatsScopes.Characters)
+                {
+                    jobs.Add(new FetchJob(bracket, mode, character));
+                }
 
-        Task<PlayerDataset>[] tasks = PlayerBrackets
-            .Select(bracket => FetchDatasetAsync(http, bracket, shouldAbort, logInfo, cancellationToken))
+                jobs.Add(new FetchJob(bracket, mode, StatsScopes.AllCharacters));
+            }
+        }
+
+        logInfo(
+            $"统计范围：A10 / 所有版本 / 单人·2人·3人·4人 × 标准·极速·恐惧 × {StatsScopes.Characters.Length} 名角色" +
+            $"（{StatsScopes.CharacterDatasetCount} 份角色切片 + {StatsScopes.AllCharacterDatasetCount} 份全角色切片，共 {jobs.Count} 份）；当前游戏版本：{normalizedGameVersion}");
+
+        using var gate = new SemaphoreSlim(MaxConcurrentRequests, MaxConcurrentRequests);
+        Task<FetchedDataset>[] tasks = jobs
+            .Select(job => FetchWithGateAsync(http, gate, job, logInfo, cancellationToken))
             .ToArray();
 
-        PlayerDataset[] datasets = await Task.WhenAll(tasks).ConfigureAwait(false);
+        FetchedDataset[] fetched = await Task.WhenAll(tasks).ConfigureAwait(false);
         var cache = new StatsCache
         {
-            SchemaVersion = 1,
+            SchemaVersion = StatsScopes.SchemaVersion,
             GameVersion = normalizedGameVersion,
             SiteVersion = AllVersionsTag,
             FetchedAtUtc = DateTimeOffset.UtcNow,
-            DataThrough = datasets.Select(d => d.DataThrough).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) ?? "",
+            DataThrough = fetched
+                .Select(item => item.Dataset.DataThrough)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .DefaultIfEmpty("")
+                .Max(StringComparer.Ordinal) ?? "",
             Datasets = new Dictionary<string, PlayerDataset>(StringComparer.Ordinal)
         };
 
-        foreach (PlayerDataset dataset in datasets)
+        foreach (FetchedDataset item in fetched)
         {
-            int players = PlayerBrackets.First(b => dataset.Bracket.StartsWith(b.Key + ":", StringComparison.Ordinal)).Players;
-            cache.Datasets[players.ToString(CultureInfo.InvariantCulture)] = dataset;
+            string key = StatsScopes.DatasetKey(item.Job.Bracket.Players, item.Job.Mode, item.Job.Character);
+            cache.Datasets[key] = item.Dataset;
         }
 
         return cache;
     }
 
-    private static async Task<PlayerDataset> FetchDatasetAsync(
+    private static async Task<FetchedDataset> FetchWithGateAsync(
         HttpClient http,
-        PlayerBracket bracket,
-        Func<bool> shouldAbort,
+        SemaphoreSlim gate,
+        FetchJob job,
         Action<string> logInfo,
         CancellationToken cancellationToken)
     {
-        string bracketValue = BuildBracket(bracket.Key);
-        string url = BuildCardsUrl(bracketValue);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            PlayerDataset dataset = await FetchDatasetAsync(http, job, logInfo, cancellationToken).ConfigureAwait(false);
+            return new FetchedDataset(job, dataset);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static async Task<PlayerDataset> FetchDatasetAsync(
+        HttpClient http,
+        FetchJob job,
+        Action<string> logInfo,
+        CancellationToken cancellationToken)
+    {
+        string bracketValue = BuildBracket(job.Bracket.Key, job.Mode);
+        string url = BuildCardsUrl(bracketValue, job.Character);
+        string label = $"{bracketValue}/{job.Character}";
         Exception? lastError = null;
 
-        for (int attempt = 1; attempt <= 2; attempt++)
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            if (shouldAbort())
-            {
-                throw new OperationCanceledException("游戏已进入对局，取消启动阶段的数据抓取。");
-            }
-
             try
             {
                 using HttpResponseMessage response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
@@ -100,20 +142,40 @@ public static class SpireCodexFetcher
                     throw new InvalidDataException($"返回分档不匹配：期望 {bracketValue}，实际 {page.Bracket}");
                 }
 
-                logInfo($"已抓取 {bracketValue}：{page.Cards.Count} 行，{page.TotalRuns} 局，数据截至 {page.DataThrough}");
+                if (job.IsAllCharacters)
+                {
+                    if (!string.IsNullOrEmpty(page.Character))
+                    {
+                        throw new InvalidDataException($"返回角色不匹配：期望全部角色，实际 {page.Character}");
+                    }
+                }
+                else if (!string.Equals(page.Character, job.Character, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException($"返回角色不匹配：期望 {job.Character}，实际 {page.Character}");
+                }
+
+                long runs = page.CharacterRuns > 0 ? page.CharacterRuns : page.TotalRuns;
+                logInfo($"已抓取 {label}：{page.Cards.Count} 行，{runs} 局，数据截至 {page.DataThrough}");
                 return new PlayerDataset
                 {
                     Bracket = page.Bracket,
+                    Mode = job.Mode,
+                    Character = job.Character,
                     TotalRuns = page.TotalRuns,
+                    CharacterRuns = page.CharacterRuns,
                     BaselineWinRate = page.BaselineWinRate,
                     DataThrough = page.DataThrough,
                     Cards = page.Cards
                 };
             }
-            catch (Exception ex) when (attempt < 2 && !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (attempt < MaxAttempts)
             {
                 lastError = ex;
-                await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(1200 * attempt, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -122,17 +184,23 @@ public static class SpireCodexFetcher
             }
         }
 
-        throw new InvalidDataException($"抓取 {bracketValue} 失败：{lastError?.Message}", lastError);
+        throw new InvalidDataException($"抓取 {label} 失败：{lastError?.Message}", lastError);
     }
 
-    public static string BuildBracket(string playerKey)
+    public static string BuildBracket(string playerKey, string mode)
     {
-        return $"{playerKey}:a10:standard";
+        return $"{playerKey}:a10:{mode}";
     }
 
-    public static string BuildCardsUrl(string bracket)
+    public static string BuildCardsUrl(string bracket, string character)
     {
-        return $"{BaseUrl}/zhs/stats/cards?bracket={Uri.EscapeDataString(bracket)}";
+        string url = $"{BaseUrl}/zhs/stats/cards?bracket={Uri.EscapeDataString(bracket)}";
+        if (!string.Equals(character, StatsScopes.AllCharacters, StringComparison.OrdinalIgnoreCase))
+        {
+            url += $"&character={Uri.EscapeDataString(character)}";
+        }
+
+        return url;
     }
 
     public static string NormalizeVersion(string version)

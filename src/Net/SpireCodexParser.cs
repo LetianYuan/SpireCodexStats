@@ -8,7 +8,9 @@ namespace SpireCodexStats.Net;
 public sealed class SiteCardsPage
 {
     public string Bracket { get; set; } = "";
+    public string Character { get; set; } = "";
     public long TotalRuns { get; set; }
+    public long CharacterRuns { get; set; }
     public double? BaselineWinRate { get; set; }
     public string DataThrough { get; set; } = "";
     public Dictionary<string, CardMetrics> Cards { get; set; } = new(StringComparer.Ordinal);
@@ -48,12 +50,15 @@ public static class SpireCodexParser
         }
 
         string bracket = GetString(root, "bracket");
+        string character = GetString(root, "character");
         string dataThrough = "";
         long totalRuns = 0;
+        long characterRuns = 0;
         double? baselineWinRate = null;
         if (TryGetPropertyIgnoreCase(root, "totals", out JsonElement totals) && totals.ValueKind == JsonValueKind.Object)
         {
             totalRuns = GetLong(totals, "totalRuns");
+            characterRuns = GetLong(totals, "characterRuns");
             baselineWinRate = GetNullableDouble(totals, "baselineWinRate");
             dataThrough = GetString(totals, "dataThrough");
         }
@@ -78,7 +83,7 @@ public static class SpireCodexParser
             columnIndex++;
         }
 
-        string[] requiredColumns = ["id", "name", "beta", "score", "elo", "winRate", "pickRate", "n"];
+        string[] requiredColumns = ["id", "name"];
         foreach (string required in requiredColumns)
         {
             if (!columns.ContainsKey(required))
@@ -87,10 +92,22 @@ public static class SpireCodexParser
             }
         }
 
+        // 站点会省略没有数据的可选列（例如某个切片里没有测试卡时没有 beta 列），缺失时按空处理。
+        int idColumn = columns["id"];
+        int nameColumn = columns["name"];
+        int betaColumn = ColumnIndex(columns, "beta");
+        int scoreColumn = ColumnIndex(columns, "score");
+        int eloColumn = ColumnIndex(columns, "elo");
+        int winRateColumn = ColumnIndex(columns, "winRate");
+        int pickRateColumn = ColumnIndex(columns, "pickRate");
+        int sampleColumn = ColumnIndex(columns, "n");
+
         var page = new SiteCardsPage
         {
             Bracket = bracket,
+            Character = character,
             TotalRuns = totalRuns,
+            CharacterRuns = characterRuns,
             BaselineWinRate = baselineWinRate,
             DataThrough = dataThrough
         };
@@ -102,8 +119,8 @@ public static class SpireCodexParser
                 continue;
             }
 
-            JsonElement idElement = GetCell(row, columns["id"]);
-            JsonElement nameElement = GetCell(row, columns["name"]);
+            JsonElement idElement = GetCell(row, idColumn);
+            JsonElement nameElement = GetCell(row, nameColumn);
             if (idElement.ValueKind != JsonValueKind.String || nameElement.ValueKind != JsonValueKind.String)
             {
                 continue;
@@ -119,18 +136,18 @@ public static class SpireCodexParser
             bool upgraded = rawName.EndsWith("+", StringComparison.Ordinal);
             string name = upgraded ? rawName.Substring(0, rawName.Length - 1) : rawName;
 
-            JsonElement betaElement = GetCell(row, columns["beta"]);
+            JsonElement betaElement = GetCell(row, betaColumn);
             var metric = new CardMetrics
             {
                 Id = StatsKeys.NormalizeId(id),
                 Name = name,
                 Upgraded = upgraded,
                 Beta = betaElement.ValueKind == JsonValueKind.True,
-                Score = GetNullableDouble(GetCell(row, columns["score"])),
-                Elo = GetNullableDouble(GetCell(row, columns["elo"])),
-                WinRate = GetNullableDouble(GetCell(row, columns["winRate"])),
-                PickRate = GetNullableDouble(GetCell(row, columns["pickRate"])),
-                SampleSize = GetNullableInt(GetCell(row, columns["n"]))
+                Score = GetNullableDouble(GetCell(row, scoreColumn)),
+                Elo = GetNullableDouble(GetCell(row, eloColumn)),
+                WinRate = GetNullableDouble(GetCell(row, winRateColumn)),
+                PickRate = GetNullableDouble(GetCell(row, pickRateColumn)),
+                SampleSize = GetNullableInt(GetCell(row, sampleColumn))
             };
 
             string key = StatsKeys.ForCard(metric.Id, metric.Upgraded);
@@ -265,6 +282,11 @@ public static class SpireCodexParser
         }
 
         return -1;
+    }
+
+    private static int ColumnIndex(Dictionary<string, int> columns, string name)
+    {
+        return columns.TryGetValue(name, out int index) ? index : -1;
     }
 
     private static JsonElement GetCell(JsonElement row, int index)

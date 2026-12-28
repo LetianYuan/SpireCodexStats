@@ -112,6 +112,11 @@ public static class StatsManager
             return "首次运行/无缓存";
         }
 
+        if (cache.SchemaVersion != StatsScopes.SchemaVersion)
+        {
+            return $"缓存结构版本不匹配（缓存 {cache.SchemaVersion}，当前 {StatsScopes.SchemaVersion}）";
+        }
+
         if (!string.Equals(cache.SiteVersion, SpireCodexFetcher.AllVersionsTag, StringComparison.OrdinalIgnoreCase))
         {
             return $"缓存不是所有版本数据（缓存版本范围 {cache.SiteVersion}）";
@@ -130,7 +135,7 @@ public static class StatsManager
     private static bool IsUsableCache(StatsCache? cache, string gameVersion)
     {
         return cache != null &&
-               cache.SchemaVersion == 1 &&
+               cache.SchemaVersion == StatsScopes.SchemaVersion &&
                string.Equals(cache.SiteVersion, SpireCodexFetcher.AllVersionsTag, StringComparison.OrdinalIgnoreCase) &&
                string.Equals(cache.GameVersion, gameVersion, StringComparison.OrdinalIgnoreCase) &&
                cache.HasCompleteDatasets();
@@ -147,10 +152,10 @@ public static class StatsManager
         {
             try
             {
-                MainFile.Logger.Info("[数据] 开始并行抓取 Spire Codex（单人/2人/3人/4人，A10，标准，所有版本）…");
+                MainFile.Logger.Info(
+                    $"[数据] 开始并行抓取 Spire Codex（单人/2人/3人/4人 × A10 × 标准/极速/恐惧 × {StatsScopes.Characters.Length} 名角色，共 {StatsScopes.DatasetCount} 份，所有版本）…");
                 StatsCache fresh = await SpireCodexFetcher.FetchAsync(
                     _gameVersion,
-                    GameInfo.IsRunInProgress,
                     message => MainFile.Logger.Info("[抓取] " + message)).ConfigureAwait(false);
 
                 WriteCacheAtomic(fresh);
@@ -180,7 +185,7 @@ public static class StatsManager
         {
             string json = File.ReadAllText(path);
             StatsCache? cache = JsonSerializer.Deserialize<StatsCache>(json, CacheJsonOptions);
-            if (cache == null || cache.SchemaVersion != 1)
+            if (cache == null || cache.SchemaVersion != StatsScopes.SchemaVersion)
             {
                 if (logErrors)
                 {
@@ -227,16 +232,33 @@ public static class StatsManager
         }
     }
 
-    public static CardStatDisplay GetDisplay(string cardId, string? cardTitle, bool upgraded, int playerCount)
+    public static CardStatDisplay GetDisplay(
+        string cardId,
+        string? cardTitle,
+        bool upgraded,
+        int playerCount,
+        string mode,
+        string character)
     {
         playerCount = Math.Clamp(playerCount, 1, 4);
         StatsCache? cache = _cache;
         CardMetrics? metric = null;
 
-        if (cache != null &&
-            cache.Datasets.TryGetValue(playerCount.ToString(CultureInfo.InvariantCulture), out PlayerDataset? dataset))
+        if (cache != null && !string.IsNullOrEmpty(mode))
         {
-            metric = dataset.Find(cardId, cardTitle, upgraded);
+            if (!string.IsNullOrEmpty(character) &&
+                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, character), out PlayerDataset? dataset))
+            {
+                metric = dataset.Find(cardId, cardTitle, upgraded);
+            }
+
+            if (metric == null &&
+                upgraded &&
+                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, StatsScopes.AllCharacters), out PlayerDataset? allDataset))
+            {
+                // 站点按角色切片只提供未升级的基础行，升级（+）行只有“全部角色”的聚合数据。
+                metric = allDataset.Find(cardId, cardTitle, upgraded);
+            }
         }
 
         if (metric == null)
@@ -270,16 +292,34 @@ public static class StatsManager
 
     private static string DescribeCache(StatsCache cache)
     {
-        var parts = new List<string>(4);
-        for (int players = 1; players <= 4; players++)
+        int expectedPerPlayer = StatsScopes.Modes.Length * (StatsScopes.Characters.Length + 1);
+        var parts = new List<string>(StatsScopes.PlayerCounts.Length);
+        foreach (int players in StatsScopes.PlayerCounts)
         {
-            string key = players.ToString(CultureInfo.InvariantCulture);
-            if (cache.Datasets.TryGetValue(key, out PlayerDataset? dataset))
+            int datasets = 0;
+            int rows = 0;
+            foreach (string mode in StatsScopes.Modes)
             {
-                parts.Add($"{players}人 {dataset.Cards.Count} 行/{dataset.TotalRuns} 局");
+                foreach (string character in StatsScopes.Characters)
+                {
+                    CountDataset(cache, players, mode, character, ref datasets, ref rows);
+                }
+
+                CountDataset(cache, players, mode, StatsScopes.AllCharacters, ref datasets, ref rows);
             }
+
+            parts.Add($"{players}人 {datasets}/{expectedPerPlayer} 份 {rows} 行");
         }
 
-        return string.Join("，", parts);
+        return string.Join("；", parts);
+    }
+
+    private static void CountDataset(StatsCache cache, int players, string mode, string character, ref int datasets, ref int rows)
+    {
+        if (cache.Datasets.TryGetValue(StatsScopes.DatasetKey(players, mode, character), out PlayerDataset? dataset))
+        {
+            datasets++;
+            rows += dataset.Cards.Count;
+        }
     }
 }

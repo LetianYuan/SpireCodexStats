@@ -223,10 +223,12 @@ internal static class CardUiPatch
         StatsOverlay.SetGeometry(handle, framePosition, frameSize, GetOverlayAvoidRect(card));
 
         int playerCount = GameInfo.GetPlayerCount();
+        string mode = GameInfo.GetGameModeSlug();
+        string character = GameInfo.GetCharacterSlug();
         bool upgraded = model.IsUpgraded;
         string cardId = model.Id.Entry;
         string title = model.Title;
-        CardStatDisplay display = StatsManager.GetDisplay(cardId, title, upgraded, playerCount);
+        CardStatDisplay display = StatsManager.GetDisplay(cardId, title, upgraded, playerCount, mode, character);
         StatsOverlay.Update(handle, display);
     }
 

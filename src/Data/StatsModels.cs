@@ -7,7 +7,7 @@ namespace SpireCodexStats.Data;
 public sealed class StatsCache
 {
     [JsonPropertyName("schemaVersion")]
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = StatsScopes.SchemaVersion;
 
     [JsonPropertyName("gameVersion")]
     public string GameVersion { get; set; } = "";
@@ -29,10 +29,9 @@ public sealed class StatsCache
 
     public bool HasCompleteDatasets()
     {
-        for (int players = 1; players <= 4; players++)
+        foreach (string key in StatsScopes.EnumerateDatasetKeys())
         {
-            if (!Datasets.TryGetValue(players.ToString(CultureInfo.InvariantCulture), out var dataset) ||
-                dataset.Cards.Count == 0)
+            if (!Datasets.TryGetValue(key, out var dataset) || dataset.Cards.Count == 0)
             {
                 return false;
             }
@@ -47,8 +46,17 @@ public sealed class PlayerDataset
     [JsonPropertyName("bracket")]
     public string Bracket { get; set; } = "";
 
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "";
+
+    [JsonPropertyName("character")]
+    public string Character { get; set; } = "";
+
     [JsonPropertyName("totalRuns")]
     public long TotalRuns { get; set; }
+
+    [JsonPropertyName("characterRuns")]
+    public long CharacterRuns { get; set; }
 
     [JsonPropertyName("baselineWinRate")]
     public double? BaselineWinRate { get; set; }
@@ -154,6 +162,51 @@ public sealed class CardMetrics
 
     [JsonPropertyName("n")]
     public int? SampleSize { get; set; }
+}
+
+/// <summary>
+/// 统计维度：游玩人数 × 游戏模式 × 使用角色。
+/// 站点通过 bracket=人数:a10:模式 与 character=角色 组合出每个维度的数据切片。
+/// </summary>
+public static class StatsScopes
+{
+    public const int SchemaVersion = 2;
+    public const string AllCharacters = "all";
+
+    public static readonly int[] PlayerCounts = [1, 2, 3, 4];
+    public static readonly string[] Modes = ["standard", "blitz", "dread"];
+    public static readonly string[] Characters = ["ironclad", "silent", "defect", "necrobinder", "regent", "fool"];
+
+    public static int CharacterDatasetCount => PlayerCounts.Length * Modes.Length * Characters.Length;
+
+    public static int AllCharacterDatasetCount => PlayerCounts.Length * Modes.Length;
+
+    public static int DatasetCount => CharacterDatasetCount + AllCharacterDatasetCount;
+
+    public static string DatasetKey(int players, string mode, string character)
+    {
+        return players.ToString(CultureInfo.InvariantCulture) + ":" + mode + ":" + character;
+    }
+
+    /// <summary>
+    /// 72 份按角色切片的数据，外加 12 份“全部角色”切片（站点按角色切片只提供未升级的基础行，
+    /// 升级“+”行只有全部角色的聚合数据，用于升级卡兜底）。
+    /// </summary>
+    public static IEnumerable<string> EnumerateDatasetKeys()
+    {
+        foreach (int players in PlayerCounts)
+        {
+            foreach (string mode in Modes)
+            {
+                foreach (string character in Characters)
+                {
+                    yield return DatasetKey(players, mode, character);
+                }
+
+                yield return DatasetKey(players, mode, AllCharacters);
+            }
+        }
+    }
 }
 
 public static class StatsKeys
