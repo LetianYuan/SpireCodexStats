@@ -246,18 +246,30 @@ public static class StatsManager
 
         if (cache != null && !string.IsNullOrEmpty(mode))
         {
-            if (!string.IsNullOrEmpty(character) &&
-                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, character), out PlayerDataset? dataset))
+            PlayerDataset? characterDataset = null;
+            if (!string.IsNullOrEmpty(character))
             {
-                metric = dataset.Find(cardId, cardTitle, upgraded);
+                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, character), out characterDataset);
             }
 
-            if (metric == null &&
-                upgraded &&
-                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, StatsScopes.AllCharacters), out PlayerDataset? allDataset))
+            if (characterDataset != null)
+            {
+                metric = characterDataset.Find(cardId, cardTitle, upgraded);
+            }
+
+            if (metric == null && upgraded)
             {
                 // 站点按角色切片只提供未升级的基础行，升级（+）行只有“全部角色”的聚合数据。
-                metric = allDataset.Find(cardId, cardTitle, upgraded);
+                // 取“全部角色”下升级相对未升级的提升值，叠加到当前角色的未升级数据上，
+                // 近似算出当前角色视角下的升级卡数据，避免直接套用全角色数据导致升级前后口径不一致。
+                cache.Datasets.TryGetValue(StatsScopes.DatasetKey(playerCount, mode, StatsScopes.AllCharacters), out PlayerDataset? allDataset);
+                CardMetrics? characterBase = characterDataset?.Find(cardId, cardTitle, false);
+                CardMetrics? allBase = allDataset?.Find(cardId, cardTitle, false);
+                CardMetrics? allUpgraded = allDataset?.Find(cardId, cardTitle, true);
+                if (characterBase != null && allBase != null && allUpgraded != null)
+                {
+                    metric = DeriveUpgraded(characterBase, allBase, allUpgraded);
+                }
             }
         }
 
@@ -274,6 +286,43 @@ public static class StatsManager
             true,
             upgraded,
             playerCount);
+    }
+
+    /// <summary>
+    /// 用“全部角色”下升级相对未升级的提升值，叠加到当前角色的未升级数据上，近似得到当前角色视角下的升级卡数据。
+    /// 任一项输入为“无数据”（null）时该项返回 null（界面显示“-”）；
+    /// 评分与百分比限制在 [0, 100]，ELO 不低于 0。
+    /// </summary>
+    private static CardMetrics DeriveUpgraded(CardMetrics characterBase, CardMetrics allBase, CardMetrics allUpgraded)
+    {
+        return new CardMetrics
+        {
+            Id = characterBase.Id,
+            Name = characterBase.Name,
+            Upgraded = true,
+            Beta = characterBase.Beta,
+            Score = ApplyUpgradeDelta(characterBase.Score, allBase.Score, allUpgraded.Score, 0d, 100d),
+            Elo = ApplyUpgradeDelta(characterBase.Elo, allBase.Elo, allUpgraded.Elo, 0d, double.MaxValue),
+            WinRate = ApplyUpgradeDelta(characterBase.WinRate, allBase.WinRate, allUpgraded.WinRate, 0d, 100d),
+            PickRate = ApplyUpgradeDelta(characterBase.PickRate, allBase.PickRate, allUpgraded.PickRate, 0d, 100d),
+            SampleSize = characterBase.SampleSize
+        };
+    }
+
+    private static double? ApplyUpgradeDelta(double? characterBase, double? allBase, double? allUpgraded, double min, double max)
+    {
+        if (!characterBase.HasValue || !allBase.HasValue || !allUpgraded.HasValue)
+        {
+            return null;
+        }
+
+        double value = characterBase.Value + (allUpgraded.Value - allBase.Value);
+        if (double.IsNaN(value))
+        {
+            return null;
+        }
+
+        return Math.Clamp(value, min, max);
     }
 
     private static string FormatInteger(double? value)
